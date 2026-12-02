@@ -1,5 +1,5 @@
 """
-Extension study 4: Proxy test -- can the model's inputs secretly reveal demographics?
+Extension study 3: Proxy test -- can the model's inputs secretly reveal demographics?
 =====================================================================================
 
 WHAT THIS STUDY DOES (in plain language)
@@ -29,8 +29,6 @@ WHAT THIS STUDY DOES (in plain language)
 
 VISUALS PRODUCED (saved in reports/ml_extensions/)
     proxy_auc.png           How well each group can be guessed, with vs. without location
-    proxy_roc_hispanic.png  ROC curves for guessing Hispanic or Latino borrowers
-    proxy_map_hispanic.png  Map of counties: actual Hispanic share vs. the model's guesses
 
 TABLES PRODUCED
     proxy_results.csv       Scores for every group, model, and feature set
@@ -41,7 +39,7 @@ from __future__ import annotations
 import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
-from sklearn.metrics import roc_auc_score, roc_curve
+from sklearn.metrics import roc_auc_score
 
 from .common import log
 from .high_priced import oof_probabilities
@@ -72,10 +70,10 @@ def top_decile_lift(actual, probability):
 
 
 def run(config):
-    """Run every proxy test, save the charts and tables, and return the key numbers."""
+    """Run every proxy test, save the chart and tables, and return the key numbers."""
     output = output_dir(config)
     data = load_primary(config)
-    rows, curves, hispanic_scores = [], {}, None
+    rows = []
 
     for target, column, positive, negative in PROXY_TARGETS:
         # Keep only the two groups being compared, and label the target group as 1.
@@ -95,18 +93,13 @@ def run(config):
                     "roc_auc": roc_auc_score(scored.actual, scored.probability),
                     "top_decile_lift": top_decile_lift(scored.actual, scored.probability),
                 })
-                if target == "Hispanic or Latino":
-                    curves[(name, feature_set)] = roc_curve(scored.actual, scored.probability)[:2]
-                    if name == "xgboost" and geography:
-                        # Keep these scores for the county map below.
-                        hispanic_scores = scored.merge(subset[["row_id", "county_code", "latitude", "longitude"]], on="row_id")
                 log(f"    {name}, {feature_set}: AUC {rows[-1]['roc_auc']:.3f}")
     results = pd.DataFrame(rows)
     results.to_csv(output / f"{PART}_results.csv", index=False)
     if results.empty:
         raise ValueError("No proxy test had enough borrowers in both groups.")
 
-    # ---- Chart 1: AUC bar chart -----------------------------------------------------
+    # ---- Chart: AUC bar chart -----------------------------------------------------
     targets = results.target.unique().tolist()
     fig, ax = plt.subplots(figsize=(10, 5))
     width = 0.2
@@ -129,38 +122,6 @@ def run(config):
     legend_below(fig, ax, columns=2)
     save_figure(fig, output / "proxy_auc.png")
 
-    # ---- Chart 2: ROC curves for the Hispanic or Latino test ------------------------
-    if curves:
-        fig, ax = plt.subplots(figsize=(6, 5.5))
-        for (name, feature_set), (false_positive_rate, true_positive_rate) in curves.items():
-            style = "-" if feature_set == "with location" else "--"
-            auc = results[(results.target == "Hispanic or Latino") & (results.model == name) & (results.feature_set == feature_set)].roc_auc.iloc[0]
-            ax.plot(false_positive_rate, true_positive_rate, linestyle=style, color=MODEL_COLORS[name], label=f"{MODEL_LABELS[name]}, {feature_set} (AUC {auc:.3f})")
-        ax.plot([0, 1], [0, 1], color="gray", linestyle=":", label="Coin flip")
-        ax.set(title="Guessing Hispanic or Latino borrowers\nfrom pricing inputs", xlabel="Non-Hispanic borrowers wrongly picked", ylabel="Hispanic borrowers correctly picked")
-        legend_below(fig, ax, columns=1)
-        save_figure(fig, output / "proxy_roc_hispanic.png")
-
-    # ---- Chart 3: county map, actual vs. guessed Hispanic share ---------------------
-    if hispanic_scores is not None:
-        county = hispanic_scores.groupby("county_code").agg(
-            latitude=("latitude", "mean"), longitude=("longitude", "mean"),
-            actual_share=("actual", "mean"), guessed_share=("probability", "mean"), loans=("row_id", "size"))
-        # Skip tiny counties, whose shares are too noisy to show.
-        county = county[county.loans >= config["min_group_size"]]
-        if len(county):
-            # "constrained" layout leaves room for one color bar shared by both maps.
-            fig, axes = plt.subplots(1, 2, figsize=(12, 4.8), sharey=True, layout="constrained")
-            top = max(county.actual_share.max(), county.guessed_share.max())
-            for ax, column, title in zip(axes, ["actual_share", "guessed_share"], ["Actual share of Hispanic or Latino borrowers", "Model's average guess (XGBoost, with location)"]):
-                points = ax.scatter(county.longitude, county.latitude, c=county[column], cmap="viridis", vmin=0, vmax=top, s=np.clip(county.loans / 50, 10, 200))
-                ax.set(title=title, xlabel="Longitude")
-            axes[0].set_ylabel("Latitude")
-            fig.colorbar(points, ax=axes, label="Share Hispanic or Latino", format=plt.FuncFormatter(lambda value, _: f"{value:.0%}"))
-            fig.suptitle("Virginia counties (dot size = number of loans)")
-            fig.savefig(output / "proxy_map_hispanic.png", dpi=160)
-            plt.close(fig)
-
     # ---- Key numbers for the summary ------------------------------------------------
     table = results.set_index(["target", "model", "feature_set"])
     findings = {
@@ -169,8 +130,6 @@ def run(config):
     }
     figures = {
         "proxy_auc.png": "How well each group can be guessed from pricing inputs, with vs. without location",
-        "proxy_roc_hispanic.png": "ROC curves for guessing Hispanic or Latino borrowers",
-        "proxy_map_hispanic.png": "County map: actual Hispanic or Latino share vs. the model's guesses",
     }
-    write_part_summary(config, PART, "4. Proxy test (can inputs reveal demographics?)", figures, findings)
+    write_part_summary(config, PART, "3. Proxy test (can inputs reveal demographics?)", figures, findings)
     return findings

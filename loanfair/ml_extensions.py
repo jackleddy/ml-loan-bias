@@ -3,7 +3,7 @@ Runner for the machine-learning extension studies
 =================================================
 
 WHAT THIS FILE DOES
-    Runs any or all of the five extension studies, then writes an index page,
+    Runs any or all of the four extension studies, then writes an index page,
     reports/ml_extensions/README.md, listing every chart, the study that made it,
     and each study's key numbers. Start there when looking for a chart's source.
 
@@ -13,11 +13,10 @@ WHAT THIS FILE DOES
     high_priced           high_priced.py          Can we spot officially high-priced loans?
     proxy                 proxy_test.py           Can the inputs secretly reveal demographics?
     interpret             interpretability.py     What does the model pay attention to?
-    fairness              fairness_tradeoff.py    How much accuracy does a fairness rule cost?
 
 HOW TO RUN (from the repository root, after scripts/prepare_data.py has run)
-    .\\.venv\\Scripts\\python.exe scripts/run_ml_extensions.py                       (all five)
-    .\\.venv\\Scripts\\python.exe scripts/run_ml_extensions.py --parts proxy fairness (just some)
+    .\\.venv\\Scripts\\python.exe scripts/run_ml_extensions.py                       (all four)
+    .\\.venv\\Scripts\\python.exe scripts/run_ml_extensions.py --parts proxy interpret (just some)
 
 VISUALS PRODUCED
     None directly; each study file lists its own charts at the top. This file
@@ -27,7 +26,7 @@ from __future__ import annotations
 
 import time
 
-from . import bias_variance, fairness_tradeoff, high_priced, interpretability, proxy_test
+from . import bias_variance, high_priced, interpretability, proxy_test
 from .common import log
 from .ml_shared import output_dir, read_part_summaries
 
@@ -37,7 +36,6 @@ PARTS = {
     "high_priced": ("high_priced.py", high_priced.run),
     "proxy": ("proxy_test.py", proxy_test.run),
     "interpret": ("interpretability.py", interpretability.run),
-    "fairness": ("fairness_tradeoff.py", fairness_tradeoff.run),
 }
 
 

@@ -14,13 +14,9 @@ WHAT THIS STUDY DOES (in plain language)
     model did NOT train on ("validation" loans), to show where "too simple" ends,
     where "too complex" begins, and whether the chosen settings are a good choice.
 
-    It runs four experiments:
+    It runs two experiments:
       1. Tree depth: how many yes/no questions each XGBoost tree may ask in a row.
       2. Number of trees: how many small trees XGBoost adds together.
-      3. Learning curve: how error changes as we give each model more training loans.
-      4. Ridge regression: a version of linear regression with a "penalty" that
-         keeps its coefficients small (regularization), tried at several strengths,
-         once with a tiny training set and once with the full training set.
 
     Error is measured as MAE (mean absolute error) in basis points (bp):
     "on average, how far off was the guess?" 100 bp = 1 percentage point.
@@ -28,8 +24,6 @@ WHAT THIS STUDY DOES (in plain language)
 VISUALS PRODUCED (saved in reports/ml_extensions/)
     bias_variance_depth.png           Training vs validation error as trees get deeper
     bias_variance_trees.png           Training vs validation error as trees are added
-    bias_variance_learning_curve.png  Error vs number of training loans, both models
-    bias_variance_ridge.png           Validation error vs Ridge penalty strength
 
 TABLES PRODUCED
     bias_variance_results.csv         Every measured error (one row per fit, fold, and split)
@@ -38,13 +32,11 @@ TABLES PRODUCED
 from __future__ import annotations
 
 import matplotlib.pyplot as plt
-import numpy as np
 import pandas as pd
-from sklearn.linear_model import Ridge
 from threadpoolctl import threadpool_limits
 
 from .common import log
-from .ml_shared import MODEL_COLORS, MODEL_LABELS, legend_below, load_primary, mae_bp, output_dir, save_figure, settings, write_part_summary
+from .ml_shared import MODEL_COLORS, legend_below, load_primary, mae_bp, output_dir, save_figure, settings, write_part_summary
 from .models import make_model
 from .train import fold_assignments
 
@@ -106,54 +98,6 @@ def tree_count_experiment(data, config, s):
     return rows
 
 
-def learning_curve_experiment(data, config, s):
-    """
-    Experiment 3: train each model on a random subset of the training loans (small to
-    large) and always test on the same full validation set. A big, persistent gap
-    between training and validation error signals variance; two high, close lines
-    signal bias.
-    """
-    rows = []
-    rng = np.random.default_rng(config["seed"])
-    for fold, training, validation in split_folds(data, config, s["bias_variance_folds"]):
-        # Use each requested size that fits, plus the entire training set as the last point.
-        sizes = sorted({size for size in s["learning_curve_sizes"] if size < len(training)} | {len(training)})
-        for size in sizes:
-            subset = training.iloc[rng.choice(len(training), size=size, replace=False)]
-            for name in ["linear", "xgboost"]:
-                model = make_model(name, config)
-                with threadpool_limits(limits=config["n_jobs"]):
-                    model.fit(subset, subset.rate_spread)
-                    train_error = mae_bp(subset.rate_spread, model.predict(subset))
-                    validation_error = mae_bp(validation.rate_spread, model.predict(validation))
-                rows.append({"experiment": "learning_curve", "model": name, "setting": size, "fold": fold, "split": "training", "mae_bp": train_error})
-                rows.append({"experiment": "learning_curve", "model": name, "setting": size, "fold": fold, "split": "validation", "mae_bp": validation_error})
-        log(f"  learning curve, fold {fold + 1} done")
-    return rows
-
-
-def ridge_experiment(data, config, s):
-    """
-    Experiment 4: Ridge regression = linear regression plus a penalty on large
-    coefficients. A bigger `alpha` means a stronger penalty (a simpler model).
-    We try it with a tiny training set (where overfitting is possible) and with the
-    full training set (where it usually is not), to show when regularization helps.
-    """
-    rows = []
-    rng = np.random.default_rng(config["seed"])
-    for fold, training, validation in split_folds(data, config, s["bias_variance_folds"]):
-        small = training.iloc[rng.choice(len(training), size=min(s["ridge_small_sample"], len(training)), replace=False)]
-        for label, subset in [("small", small), ("full", training)]:
-            for alpha in s["ridge_alphas"]:
-                # Reuse the project's linear pipeline (same inputs and scaling) but swap in Ridge.
-                model = make_model("linear", config).set_params(model=Ridge(alpha=alpha))
-                model.fit(subset, subset.rate_spread)
-                rows.append({"experiment": f"ridge_{label}", "model": "linear", "setting": alpha, "fold": fold, "split": "training", "mae_bp": mae_bp(subset.rate_spread, model.predict(subset))})
-                rows.append({"experiment": f"ridge_{label}", "model": "linear", "setting": alpha, "fold": fold, "split": "validation", "mae_bp": mae_bp(validation.rate_spread, model.predict(validation))})
-        log(f"  ridge, fold {fold + 1} done")
-    return rows
-
-
 def average(results, experiment, model=None):
     """Average the error across folds for one experiment -> one row per setting and split."""
     subset = results[results.experiment.eq(experiment)]
@@ -162,21 +106,20 @@ def average(results, experiment, model=None):
     return subset.groupby(["setting", "split"]).mae_bp.mean().unstack("split")
 
 
-def plot_train_vs_validation(table, ax, color, label_prefix=""):
+def plot_train_vs_validation(table, ax, color):
     """Draw the standard bias-variance picture: a dashed training line and a solid validation line."""
-    ax.plot(table.index, table["training"], linestyle="--", marker="o", color=color, alpha=0.7, label=f"{label_prefix}training loans (dashed)")
-    ax.plot(table.index, table["validation"], linestyle="-", marker="o", color=color, label=f"{label_prefix}validation loans, unseen (solid)")
+    ax.plot(table.index, table["training"], linestyle="--", marker="o", color=color, alpha=0.7, label="training loans (dashed)")
+    ax.plot(table.index, table["validation"], linestyle="-", marker="o", color=color, label="validation loans, unseen (solid)")
 
 
 def run(config):
-    """Run all four experiments, save the charts and tables, and return the key numbers."""
+    """Run both experiments, save the charts and tables, and return the key numbers."""
     s = settings(config)
     output = output_dir(config)
     data = load_primary(config)
     log(f"Bias-variance study on {len(data):,} loans ({s['bias_variance_folds']} folds)")
 
     rows = depth_experiment(data, config, s) + tree_count_experiment(data, config, s)
-    rows += learning_curve_experiment(data, config, s) + ridge_experiment(data, config, s)
     results = pd.DataFrame(rows)
     results.to_csv(output / f"{PART}_results.csv", index=False)
 
@@ -207,38 +150,7 @@ def run(config):
     legend_below(fig, ax)
     save_figure(fig, output / "bias_variance_trees.png")
 
-    # ---- Chart 3: learning curves ---------------------------------------------------
-    fig, axes = plt.subplots(1, 2, figsize=(11, 4.5), sharey=True)
-    curves = {}
-    for ax, name in zip(axes, ["linear", "xgboost"]):
-        curves[name] = average(results, "learning_curve", name)
-        model_label = MODEL_LABELS[name].replace(" / logistic", "")
-        # Prefix labels with the model name so the shared legend can tell the panels apart.
-        plot_train_vs_validation(curves[name], ax, MODEL_COLORS[name], label_prefix=f"{model_label}, ")
-        ax.set_xscale("log")
-        ax.set(title=model_label, xlabel="Number of training loans (log scale)")
-    axes[0].set_ylabel("Average error (MAE, basis points)")
-    fig.suptitle("Learning curves: does more data help?")
-    legend_below(fig, axes, columns=2)
-    save_figure(fig, output / "bias_variance_learning_curve.png")
-
-    # ---- Chart 4: Ridge regularization ----------------------------------------------
-    fig, axes = plt.subplots(1, 2, figsize=(11, 4.5))
-    ridge = {}
-    for ax, label in zip(axes, ["small", "full"]):
-        ridge[label] = average(results, f"ridge_{label}")
-        plot_train_vs_validation(ridge[label], ax, MODEL_COLORS["linear"])
-        ax.set_xscale("log")
-        count = s["ridge_small_sample"] if label == "small" else "all"
-        # Matplotlib zooms each panel to fit its data, so state the true range in the title
-        # to avoid tiny differences looking dramatic.
-        span = ridge[label]["validation"].max() - ridge[label]["validation"].min()
-        ax.set(title=f"Ridge regression, {count} training loans\n(validation error varies by only {span:.2f} bp)",xlabel="Penalty strength alpha (log scale; right = simpler model)", ylabel="Average error (MAE, basis points)")
-    legend_below(fig, axes)
-    save_figure(fig, output / "bias_variance_ridge.png")
-
     # ---- Key numbers for the summary ------------------------------------------------
-    final_gap = {name: float(table["validation"].iloc[-1] - table["training"].iloc[-1]) for name, table in curves.items()}
     findings = {
         "best_depth": best_depth,
         "best_depth_validation_mae_bp": float(depth.loc[best_depth, "validation"]),
@@ -247,16 +159,10 @@ def run(config):
         "deepest_tree_train_minus_validation_gap_bp": float(depth["validation"].iloc[-1] - depth["training"].iloc[-1]),
         "best_tree_count": best_trees,
         "best_tree_count_validation_mae_bp": float(trees.loc[best_trees, "validation"]),
-        "learning_curve_final_validation_mae_bp": {name: float(table["validation"].iloc[-1]) for name, table in curves.items()},
-        "learning_curve_final_validation_minus_training_bp": final_gap,
-        "ridge_best_alpha": {label: float(table["validation"].idxmin()) for label, table in ridge.items()},
-        "ridge_improvement_over_weakest_penalty_bp": {label: float(table["validation"].iloc[0] - table["validation"].min()) for label, table in ridge.items()},
     }
     figures = {
         "bias_variance_depth.png": "Training vs validation error as XGBoost trees get deeper",
         "bias_variance_trees.png": "Training vs validation error as more XGBoost trees are added",
-        "bias_variance_learning_curve.png": "Error vs number of training loans for both models",
-        "bias_variance_ridge.png": "Ridge regression error vs penalty strength, small vs full training set",
     }
     write_part_summary(config, PART, "1. Bias-variance analysis and tuning", figures, findings)
     return findings

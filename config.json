@@ -1,5 +1,5 @@
 {
-  "input": "totalVA_cleaned.csv.gz",
+  "input": "data/raw/totalVA_cleaned.csv.gz",
   "reference_dir": "data/reference",
   "processed_dir": "data/processed",
   "artifact_dir": "artifacts",

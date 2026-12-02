@@ -1,11 +1,8 @@
 {
   "part": "high_priced",
-  "title": "3. High-priced loan classification",
+  "title": "2. High-priced loan classification",
   "figures": {
-    "high_priced_roc.png": "ROC curves for spotting high-priced loans, both models",
-    "high_priced_precision_recall.png": "Precision-recall curves, both models",
-    "high_priced_confusion.png": "Confusion matrices (right and wrong answers), both models",
-    "high_priced_group_errors.png": "Missed rate and false alarm rate by race and ethnicity"
+    "high_priced_confusion.png": "Confusion matrices (right and wrong answers), both models"
   },
   "findings": {
     "high_priced_loans": 9373,
@@ -25,28 +22,6 @@
     "recall": {
       "linear": 0.2114584444681532,
       "xgboost": 0.3044916248799744
-    },
-    "xgboost_missed_rate_by_group": {
-      "Hispanic or Latino": 0.8814147018030514,
-      "Joint (ethnicity)": 0.6870748299319728,
-      "Not Hispanic or Latino": 0.6464737793851718,
-      "American Indian or Alaska Native": 0.7560975609756098,
-      "Asian": 0.8597359735973598,
-      "Black or African American": 0.6277602523659306,
-      "Joint (race)": 0.7361963190184049,
-      "White": 0.6801512909061009
-    },
-    "xgboost_actual_high_priced_rate_by_group": {
-      "Hispanic or Latino": 0.0575901593514118,
-      "Joint (ethnicity)": 0.016721647139119555,
-      "Not Hispanic or Latino": 0.019920091495537792,
-      "2 or more minority races": 0.017201834862385322,
-      "American Indian or Alaska Native": 0.03456998313659359,
-      "Asian": 0.01376303059208285,
-      "Black or African American": 0.04052801483044076,
-      "Joint (race)": 0.0141763785006088,
-      "Native Hawaiian or Other Pacific Islander": 0.02689075630252101,
-      "White": 0.022061544489511607
     }
   }
 }
