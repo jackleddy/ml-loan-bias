@@ -1,10 +1,8 @@
 {
   "part": "proxy",
-  "title": "4. Proxy test (can inputs reveal demographics?)",
+  "title": "3. Proxy test (can inputs reveal demographics?)",
   "figures": {
-    "proxy_auc.png": "How well each group can be guessed from pricing inputs, with vs. without location",
-    "proxy_roc_hispanic.png": "ROC curves for guessing Hispanic or Latino borrowers",
-    "proxy_map_hispanic.png": "County map: actual Hispanic or Latino share vs. the model's guesses"
+    "proxy_auc.png": "How well each group can be guessed from pricing inputs, with vs. without location"
   },
   "findings": {
     "roc_auc": {

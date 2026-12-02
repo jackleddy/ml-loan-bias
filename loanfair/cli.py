@@ -20,7 +20,7 @@ def main(command):
         parser.add_argument("--scenarios", nargs="+", choices=SCENARIOS, default=SCENARIOS, help="Must include primary; default runs every sensitivity.")
     if command == "ml_extensions":
         from .ml_extensions import PARTS
-        parser.add_argument("--parts", nargs="+", choices=list(PARTS), default=list(PARTS), help="Extension studies to run; default runs all five.")
+        parser.add_argument("--parts", nargs="+", choices=list(PARTS), default=list(PARTS), help="Extension studies to run; default runs all four.")
     if command == "compare_loan":
         parser.add_argument("record", type=Path, help="Borrower JSON input.")
         parser.add_argument("--output", type=Path, help="Also save the result as JSON.")

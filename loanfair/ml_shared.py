@@ -12,7 +12,6 @@ WHAT THIS FILE DOES
         high_priced.py        -> Yes/no question: was this an expensive loan?
         proxy_test.py         -> Can the model secretly guess demographics?
         interpretability.py   -> What does the model pay attention to?
-        fairness_tradeoff.py  -> How much accuracy does fairness cost?
 
     All of their charts and tables are saved in one folder:
         reports/ml_extensions/
@@ -55,19 +54,8 @@ DEFAULT_SETTINGS = {
     "bias_variance_folds": 3,
     "depths": [1, 2, 3, 4, 6, 8, 10],
     "tree_counts": [25, 50, 100, 200, 400, 800],
-    # bias_variance.py: how many training loans to use when drawing the learning curve.
-    "learning_curve_sizes": [1000, 3000, 10000, 30000, 100000, 300000],
-    # bias_variance.py: Ridge regression penalty strengths, and the size of the
-    # deliberately small training set used to show when regularization helps.
-    "ridge_alphas": [0.01, 0.1, 1.0, 10.0, 100.0, 1000.0, 10000.0],
-    "ridge_small_sample": 300,
-    # interpretability.py: how many held-out loans to explain, and how many to use
-    # for the (slower) partial dependence curves.
+    # interpretability.py: how many held-out loans to explain with SHAP.
     "interpret_sample": 20000,
-    "pdp_sample": 3000,
-    "permutation_repeats": 5,
-    # fairness_tradeoff.py: fairness rule strengths to try (0 = no fairness rule).
-    "fairness_lambdas": [0, 1, 10, 100, 1000, 10000, 100000],
 }
 
 # Plain-English names for the model inputs, used as chart labels.

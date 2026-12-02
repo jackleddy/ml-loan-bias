@@ -38,6 +38,8 @@ Differences below use out-of-fold residuals and the selected model. Reference gr
 | derived_ethnicity | Joint | 8,791 | -0.93 | [-2.22, 0.31] |
 | derived_ethnicity | Not Hispanic or Latino | 333,131 | 0.00 | Descriptive / reference |
 
+![All demographic differences](demographic_gaps_overview.png)
+
 ![Race differences](race_gaps.png)
 
 ![Sex differences](sex_gaps.png)

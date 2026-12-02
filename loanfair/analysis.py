@@ -145,7 +145,57 @@ def benchmark_report(config, output):
     fig.tight_layout(); fig.savefig(output / "apor_fixed30.png", dpi=160); plt.close(fig)
 
 
+def plot_group_overview(summary, selected, output):
+    """
+    One chart screening every race, sex, and ethnicity group at once: how much more (or less) each
+    group paid than the model predicted, relative to its reference group. This is the chart that
+    first shows Hispanic or Latino borrowers standing apart from every other group.
+    """
+    labels = {"derived_race": "Race (vs. White)", "derived_sex": "Sex (vs. Male)",
+              "derived_ethnicity": "Ethnicity (vs. Not Hispanic or Latino)"}
+    data = summary[(summary.model == selected) & summary.dimension.isin(list(labels))
+                   & (summary.inference_eligible | (summary.inference_status == "reference"))]
+    rows, positions, headers, y = [], [], [], 0
+    for dimension, label in labels.items():
+        part = data[data.dimension == dimension].sort_values("difference_from_reference_bp")
+        headers.append((y, label))
+        y += 1  # blank row for the section heading
+        for row in part.itertuples():
+            rows.append(row); positions.append(y); y += 1
+        y += 0.4
+    highlight = "Hispanic or Latino"
+    fig, ax = plt.subplots(figsize=(11, 0.4 * y + 2.4))
+    for position, row in zip(positions, rows):
+        color = "#c0392b" if row.group == highlight else "#174a7e"
+        if np.isfinite(row.ci_low_bp) and np.isfinite(row.ci_high_bp):
+            ax.plot([row.ci_low_bp, row.ci_high_bp], [position, position], color=color, linewidth=2)
+        ax.scatter(row.difference_from_reference_bp, position, color=color, s=45, zorder=3)
+        if row.inference_status == "reference":
+            ax.annotate("reference", (0, position), textcoords="offset points", xytext=(8, -4), fontsize=8, color="gray")
+        if row.group == highlight:
+            ax.annotate(f"+{row.difference_from_reference_bp:.1f} bp", (row.ci_high_bp, position),
+                        textcoords="offset points", xytext=(6, -4), fontsize=10, color=color, fontweight="bold")
+    for start, label in headers:
+        ax.annotate(label, (0, start), xycoords=("axes fraction", "data"), xytext=(-6, 0), textcoords="offset points",
+                    fontsize=10, fontweight="bold", ha="right", va="center")
+        if start:
+            ax.axhline(start - 0.7, color="lightgray", linewidth=1)
+    ax.set_yticks(positions, [f"{r.group}  (n={r.n:,})" for r in rows])
+    ax.set_ylim(y - 0.4, -0.7)
+    low = min(r.ci_low_bp if np.isfinite(r.ci_low_bp) else 0 for r in rows)
+    high = max(r.ci_high_bp if np.isfinite(r.ci_high_bp) else 0 for r in rows)
+    ax.set_xlim(low - 2, high + 9)
+    ax.axvline(0, color="gray", linewidth=1)
+    ax.set_xlabel("Extra APR spread paid beyond what the model predicts, vs. reference group\n"
+                  "(basis points; 100 bp = 1 percentage point; lines = 95% lender-cluster interval)")
+    model_name = {"xgboost": "XGBoost", "linear": "Linear regression"}.get(selected, selected)
+    ax.set_title("Which borrower groups paid more than their finances predict?\n"
+                 f"{model_name} model: only Hispanic or Latino borrowers stand far from zero", fontsize=12)
+    fig.tight_layout(); fig.savefig(output / "demographic_gaps_overview.png", dpi=160); plt.close(fig)
+
+
 def plot_groups(summary, selected, output):
+    plot_group_overview(summary, selected, output)
     for dimension, filename in [("derived_race", "race_gaps.png"), ("derived_sex", "sex_gaps.png")]:
         data = summary[(summary.model == selected) & (summary.dimension == dimension)].copy().sort_values("difference_from_reference_bp")
         data = data[data.difference_from_reference_bp.notna()]
@@ -159,6 +209,33 @@ def plot_groups(summary, selected, output):
         ax.axvline(0, color="gray", linewidth=1)
         ax.set(title=f"{selected}: out-of-fold residual differences", xlabel="Difference from reference (basis points)")
         fig.tight_layout(); fig.savefig(output / filename, dpi=160); plt.close(fig)
+
+
+def plot_error_by_year(artifact, output):
+    """
+    Average prediction miss per year for each model, labeled for first-time readers.
+    MAE is the average size of the miss (out-of-fold, so on loans the model did not
+    train on); shown in percentage points (bp / 100) to match the other plain charts.
+    """
+    yearly_error = pd.read_csv(artifact / "model_metrics.csv")
+    names = {"linear": "Linear", "xgboost": "XGBoost"}
+    colors = {"linear": "tab:blue", "xgboost": "tab:orange"}
+    fig, ax = plt.subplots(figsize=(9, 5))
+    for model, subset in yearly_error.query("scenario == 'primary' and dimension == 'activity_year'").groupby("model"):
+        years, miss = subset["group"].astype(int), subset.mae_bp / 100
+        ax.plot(years, miss, marker="o", color=colors.get(model), label=names.get(model, model))
+        for x, y in zip(years, miss):
+            ax.annotate(f"{y:.2f}", (x, y), textcoords="offset points", xytext=(0, 8 if model == "linear" else -15),
+                        ha="center", fontsize=8, color=colors.get(model))
+    ax.set_xticks(sorted(yearly_error.query("dimension == 'activity_year'")["group"].astype(int).unique()))
+    ax.set_ylim(0, ax.get_ylim()[1] * 1.1)  # headroom so the top value label clears the subtitle
+    fig.suptitle("How Far Off the Models' Interest Rate Guesses Were, by Year", fontsize=14, fontweight="bold")
+    ax.set_title("Each point is the average miss for that year's loans, tested on loans the model had not seen. "
+                 "Lower = more accurate.", fontsize=9, color="dimgray")
+    ax.set_xlabel("Year the loan was made")
+    ax.set_ylabel("Mean absolute error (MAE), in percentage points\n(average miss; 0.40 = guessed 6.0% when it was 6.4%)")
+    ax.legend(loc="lower center")
+    fig.tight_layout(); fig.savefig(output / "error_by_year.png", dpi=160); plt.close(fig)
 
 
 def analyze(config):
@@ -241,12 +318,7 @@ def analyze(config):
     regression_table.to_csv(output / "residual_regressions.csv", index=False)
     benchmark_report(config, output)
     plot_groups(statewide, metadata["selected_model"], output)
-    yearly_error = pd.read_csv(artifact / "model_metrics.csv")
-    fig, ax = plt.subplots(figsize=(8, 4))
-    for model, subset in yearly_error.query("scenario == 'primary' and dimension == 'activity_year'").groupby("model"):
-        ax.plot(subset["group"].astype(int), subset.mae_bp, marker="o", label=model)
-    ax.set(title="Out-of-fold prediction error by year", xlabel="Year", ylabel="MAE (basis points)"); ax.legend()
-    fig.tight_layout(); fig.savefig(output / "error_by_year.png", dpi=160); plt.close(fig)
+    plot_error_by_year(artifact, output)
     fig, ax = plt.subplots(figsize=(8, 5))
     county = selected_data.groupby("county_code").agg(latitude=("latitude", "mean"), longitude=("longitude", "mean"), residual=("residual_bp", "mean"), n=("row_id", "size"))
     adequate = county[county.n >= config["min_group_size"]]
@@ -284,7 +356,7 @@ def write_report(config, metadata, groups, disagreement, output):
         interval = f"[{row.ci_low_bp:.2f}, {row.ci_high_bp:.2f}]" if np.isfinite(row.ci_low_bp) else "Descriptive / reference"
         difference = f"{row.difference_from_reference_bp:.2f}" if np.isfinite(row.difference_from_reference_bp) else "Unavailable"
         lines.append(f"| {row.dimension} | {row.group} | {row.n:,} | {difference} | {interval} |")
-    lines += ["", "![Race differences](race_gaps.png)", "", "![Sex differences](sex_gaps.png)", "", f"The two models disagree on the direction of **{int(disagreement.direction_disagrees.sum())}** demographic contrasts, including descriptive contrasts. See `model_disagreement.csv`; compare effect sizes and model error before interpreting small differences.", "", "## Coverage and sensitivity", "", f"Reconciled {audit['input_rows']:,} input rows; {audit['cohort_rows_before_cleaning']:,} satisfy the cohort filters before further cleaning. Exclusive disposition counts:", ""]
+    lines += ["", "![All demographic differences](demographic_gaps_overview.png)", "", "![Race differences](race_gaps.png)", "", "![Sex differences](sex_gaps.png)", "", f"The two models disagree on the direction of **{int(disagreement.direction_disagrees.sum())}** demographic contrasts, including descriptive contrasts. See `model_disagreement.csv`; compare effect sizes and model error before interpreting small differences.", "", "## Coverage and sensitivity", "", f"Reconciled {audit['input_rows']:,} input rows; {audit['cohort_rows_before_cleaning']:,} satisfy the cohort filters before further cleaning. Exclusive disposition counts:", ""]
     lines += [f"- {reason}: {count:,}" for reason, count in audit["exclusive_row_counts"].items()]
     lines += ["", "Primary lenders by year: " + ", ".join(f"{year}: {count}" for year, count in audit["primary_lenders_by_year"].items()) + ".", "", "2023 has markedly fewer loans and lenders; coverage is not verified against statewide HMDA totals. The source's earlier removal of incomplete rows cannot be reconstructed.", "", "Completed scenarios: " + ", ".join(metadata["completed_scenarios"]) + ". Sensitivity tables preserve natural evaluation frequencies; race weights are calculated using training folds only. The no-geography fit checks how much geographic adjustment absorbs group differences.", "", "Separate temporal check (train 2021–2024, evaluate 2025):"]
     for model, metric in metadata["temporal_2025"].items():
